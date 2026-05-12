@@ -15,15 +15,24 @@ $pdo->exec("
         ('freddy@folio.example', 'Freddy Folio')
 ");
 
+$title = 'Welcome Packet';
+$readableId = generate_readable_id($pdo, $title);
+
 $stmt = $pdo->prepare('
-    INSERT INTO documents (title, body, created_by)
-    VALUES (?, ?, 1)
+    INSERT INTO documents (readable_id, title, body, created_by, publish_at)
+    VALUES (?, ?, ?, 1, NULL)
 ');
 $stmt->execute([
-    'Welcome Packet',
+    $readableId,
+    $title,
     "Welcome to Folio!\n\nThis is the body of your welcome packet.",
 ]);
 $docId = (int) $pdo->lastInsertId();
+
+audit_log('document_created', 'document', $docId, [
+    'title' => $title,
+    'readable_id' => $readableId,
+]);
 
 $token = random_token();
 $stmt = $pdo->prepare('
@@ -31,6 +40,12 @@ $stmt = $pdo->prepare('
     VALUES (?, ?, ?)
 ');
 $stmt->execute([$docId, $token, 'recipient@example.com']);
+$shareId = (int) $pdo->lastInsertId();
+
+audit_log('share_created', 'share', $shareId, [
+    'document_id' => $docId,
+    'recipient_email' => 'recipient@example.com',
+]);
 
 echo "Seeded db.sqlite.\n";
 echo "Admin:        http://localhost:8000/admin.php\n";

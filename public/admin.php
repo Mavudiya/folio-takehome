@@ -9,18 +9,26 @@ $error = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $title = trim($_POST['title'] ?? '');
     $body = trim($_POST['body'] ?? '');
+    $publishAt = trim($_POST['publish_at'] ?? '');
+    $publishAt = $publishAt !== '' ? str_replace('T', ' ', $publishAt) . ':00' : null;
 
     if ($title === '' || $body === '') {
         $error = 'Title and body are required.';
     } else {
+        $readableId = generate_readable_id(db(), $title);
+
         $stmt = db()->prepare('
-            INSERT INTO documents (title, body, created_by)
-            VALUES (?, ?, ?)
+            INSERT INTO documents (readable_id, title, body, created_by, publish_at)
+            VALUES (?, ?, ?, ?, ?)
         ');
-        $stmt->execute([$title, $body, $staff['id']]);
+        $stmt->execute([$readableId, $title, $body, $staff['id'], $publishAt]);
         $docId = (int) db()->lastInsertId();
 
-        audit_log('create', 'document', $docId, ['title' => $title]);
+        audit_log('document_created', 'document', $docId, [
+            'title' => $title,
+            'readable_id' => $readableId,
+            'publish_at' => $publishAt,
+        ]);
 
         header('Location: /admin.php?created=' . $docId);
         exit;
@@ -59,6 +67,10 @@ render_header('Admin', $staff);
             <label for="body">Body</label>
             <textarea id="body" name="body" required></textarea>
         </div>
+        <div class="form-field">
+            <label for="publish_at">Publish at optional</label>
+            <input type="datetime-local" id="publish_at" name="publish_at">
+        </div>
         <button type="submit" class="btn">Create document</button>
     </form>
 </section>
@@ -72,7 +84,9 @@ render_header('Admin', $staff);
             <thead>
                 <tr>
                     <th>ID</th>
+                    <th>Readable ID</th>
                     <th>Title</th>
+                    <th>Publish At</th>
                     <th>Creator</th>
                     <th>Created</th>
                     <th></th>
@@ -82,7 +96,9 @@ render_header('Admin', $staff);
                 <?php foreach ($docs as $d): ?>
                     <tr>
                         <td class="id">#<?= (int) $d['id'] ?></td>
+                        <td><code><?= h($d['readable_id']) ?></code></td>
                         <td><?= h($d['title']) ?></td>
+                        <td><?= $d['publish_at'] ? h($d['publish_at']) : 'Immediate' ?></td>
                         <td><?= h($d['creator_name']) ?></td>
                         <td><?= h($d['created_at']) ?></td>
                         <td><a href="/share.php?doc=<?= (int) $d['id'] ?>" class="btn-link">Create share →</a></td>
